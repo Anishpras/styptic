@@ -102,6 +102,8 @@ priv fn starts_clean(d: [u8], i: u64) -> bool {
     if !Body.Token.accepts(p) || p == '-' { return true }
     if i >= 2 && d[i - 2] == '\\' { return p == 'n' || p == 't' || p == 'r' || p == 'b' || p == 'f' }
     if i >= 6 && d[i - 6] == '\\' && d[i - 5] == 'u' { return true }
+    // URL encoding, such as %0A or %3D.
+    if i >= 3 && d[i - 3] == '%' && is_hex(d[i - 2]) && is_hex(p) { return true }
     // ANSI colour: ESC [ 3 2 m, raw or written as \u001b[32m.
     if p == 'm' {
         let j = i - 1
@@ -110,6 +112,8 @@ priv fn starts_clean(d: [u8], i: u64) -> bool {
     }
     false
 }
+
+priv fn is_hex(c: u8) -> bool { Body.Hex.accepts(c) || (c >= 'A' && c <= 'F') }
 
 /// Documentation samples and masked keys: too repetitive, or carrying a telltale word.
 pub fn looks_fake(body: [u8]) -> bool {
@@ -194,9 +198,24 @@ priv fn private_key_at(d: [u8], i: u64) -> Option<Hit> {
     let far = std.num.min(d.len(), i + 12000)
     let stop = std.bytes.find(d, from, far, b"-----END ")
     if stop == far { return .None }
-    if key_material(d[from..stop]).len() < 60 { return .None }
+    let body = d[from..stop]
+    if key_material(body).len() < 60 || !has_key_line(body) { return .None }
     let end = std.num.min(d.len(), stop + 9)
     .Some(Hit { name: "Private key", start: i, end })
+}
+
+/// Real keys have long unbroken lines of base64. Code that parses keys does not.
+priv fn has_key_line(d: [u8]) -> bool {
+    let n: u64 = 0
+    for c in d {
+        if Body.Alnum.accepts(c) || c == '+' || c == '/' {
+            n += 1
+            if n >= 40 { return true }
+        } else {
+            n = 0
+        }
+    }
+    false
 }
 
 /// The base64 of a key without line breaks, however many times they were escaped.

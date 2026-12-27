@@ -1,5 +1,5 @@
 """Times secret scanners on the corpus and scores them by flagged file.
-Usage: run.py CORPUS NAME=PATH...   names: styptic gitleaks trufflehog noseyparker"""
+Usage: run.py CORPUS NAME=PATH...   names: styptic betterleaks gitleaks trufflehog noseyparker"""
 import json, os, pathlib, shutil, statistics, subprocess, sys, tempfile, time, collections
 
 corpus = pathlib.Path(sys.argv[1]).resolve()
@@ -12,13 +12,16 @@ def names(paths):
     """Maps reported paths back to corpus files, including `a.zst!inner` style archive paths."""
     seen = set()
     for p in paths:
-        base = p.split("corpus/")[-1].split("!")[0].split("/")[0]
+        base = p.split(corpus.name + "/")[-1].split("!")[0].split("/")[0]
         if base in truth: seen.add(base)
         elif base + ".zst" in truth: seen.add(base + ".zst")
     return seen
 
 def leaks_json(_):
     return [x.get("File") or x.get("file") or x.get("Attributes", {}).get("path", "") for x in json.loads(rep.read_text() or "[]")]
+
+def better(_):
+    return [x["location"]["path"] for x in json.loads(rep.read_text())["findings"]]
 
 def hog(stdout):
     return [json.loads(l)["SourceMetadata"]["Data"]["Filesystem"]["file"] for l in stdout.splitlines() if l.startswith("{")]
@@ -31,6 +34,8 @@ def tools():
     c = str(corpus)
     if b := bins.get("styptic"):
         yield "styptic", [b, "--json", c], lambda o: [f for s in json.loads(o)["secrets"] for f in s["files"]]
+    if b := bins.get("betterleaks"):
+        yield "betterleaks", [b, c, "--no-banner", "-s", "-l", "error", "--exit-code", "0", "-o", str(rep)], better
     if b := bins.get("gitleaks"):
         base = [b, "dir", c, "--no-banner", "-l", "error", "--exit-code", "0", "-f", "json", "-r", str(rep)]
         yield "gitleaks", base, leaks_json
@@ -61,5 +66,5 @@ for name, cmd, parse in tools():
         "missed_by_kind": dict(collections.Counter(truth[n]["kind"] for n in real - zst - got))}
     v = results[name]
     print(f"{name:24}{v['seconds']:9.2f}{v['runs']:5}{v['plain']:5}/{len(real - zst)}{v['zst']:4}/{len(zst)}{v['decoys']:4}/{len(decoys)}   {dict(miss)}", flush=True)
-json.dump(results, open(corpus.parent / "results.json", "w"), indent=1)
+json.dump(results, open(corpus.with_suffix(".results.json"), "w"), indent=1)
 shutil.rmtree(tmp)

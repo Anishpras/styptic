@@ -1,10 +1,12 @@
 """Writes fake agent history with planted keys and decoys, one per file, so any scanner can be
-scored by which files it flags. Every key is random. Usage: make_corpus.py OUT_DIR [FILE_MB]"""
-import json, pathlib, random, shutil, string, subprocess, sys
+scored by which files it flags. Every key is random. Usage: make_corpus.py OUT_DIR [FILE_MB]
+With `layouts` in place of FILE_MB it writes small files covering 20 ways a key can be stored."""
+import base64, json, pathlib, random, shutil, string, subprocess, sys
 
 rnd = random.Random(20261227)
 out = pathlib.Path(sys.argv[1])
-size = int(float(sys.argv[2] if len(sys.argv) > 2 else 1) * 1_000_000)
+layouts = sys.argv[2:] == ["layouts"]
+size = 0 if layouts else int(float(sys.argv[2] if len(sys.argv) > 2 else 1) * 1_000_000)
 AN = string.ascii_letters + string.digits
 TOK = AN + "_-"
 HEX = "0123456789abcdef"
@@ -31,6 +33,29 @@ CONTEXTS = {
     "own line, nested": (lambda k: f"cat key.txt\n{k}\ndone", 2),
     "coloured output": (lambda k: f"token: \x1b[32m{k}\x1b[0m", 1),
 }
+line = lambda s: json.dumps({"content": s}) + "\n"
+LAYOUTS = {
+    "env file": lambda k: line(f"A=1\nTOKEN={k}\nB=2"),
+    "env file, quoted": lambda k: line(f'TOKEN="{k}"\n'),
+    "yaml": lambda k: line(f"token: {k}\n"),
+    "after a tab": lambda k: line(f"name\t{k}\tx"),
+    "own line, Windows": lambda k: line(f"a\r\n{k}\r\nb"),
+    "numbered line": lambda k: line(f"     3\t{k}\n"),
+    "markdown code": lambda k: line(f"use `{k}` now"),
+    "bearer header": lambda k: line(f'curl -H "Authorization: Bearer {k}" x'),
+    "url query": lambda k: line(f"https://x.io/a?key={k}&b=1"),
+    "url-encoded newline": lambda k: line(f"q=a%0A{k}%0Ab"),
+    "diff line": lambda k: line(f"@@\n+{k}\n-old"),
+    "json three deep": lambda k: line(json.dumps({"a": json.dumps({"b": f"x\n{k}\ny"})})),
+    "unicode-escaped quote": lambda k: f'{{"content": "\\u0022{k}\\u0022"}}\n',
+    "html entity": lambda k: line(f"&quot;{k}&quot;"),
+    "bold colour": lambda k: line(f"\x1b[1;31m{k}\x1b[0m"),
+    "end of text": lambda k: line(f"x\n{k}"),
+    "plain text file": lambda k: f"x\n{k}\ny\n",
+    "comma list": lambda k: line(f"a,{k},b"),
+    "python repr": lambda k: line(repr({"k": f"a\n{k}\n"})),
+    "base64": lambda k: line(base64.b64encode(f"TOKEN={k}\n".encode()).decode()),
+}
 DECOYS = [
     lambda: "AKIA" + "IOSFODNN7EXAMPLE", lambda: "ghp_" + "x" * 36, lambda: "sk-ant-" + "api03-...",
     lambda: pick(HEX, 40), lambda: pick(HEX, 64), lambda: "sk_" + "test_" + pick(AN, 24), lambda: "ghp_" + pick(AN, 8) + "...",
@@ -56,6 +81,16 @@ def write(name, line):
 if out.exists(): sys.exit(f"{out} already exists")
 out.mkdir(parents=True)
 truth = {}
+if layouts:
+    for n, (ctx, wrap) in enumerate(LAYOUTS.items()):
+        for kind, make in KEYS.items():
+            for c in range(3):
+                name = f"l{n:02}-{kind}-{c}.jsonl"
+                (out / name).write_text(wrap(make()))
+                truth[name] = {"kind": kind, "context": ctx}
+    out.with_suffix(".truth.json").write_text(json.dumps(truth, indent=1))
+    print(f"{len(truth)} files")
+    sys.exit()
 i = 0
 for kind, make in KEYS.items():
     for ctx, (wrap, depth) in CONTEXTS.items():

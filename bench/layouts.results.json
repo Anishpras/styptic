@@ -1,0 +1,190 @@
+{
+ "styptic": {
+  "seconds": 0.008568332996219397,
+  "runs": 7,
+  "plain": 570,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "base64": 30
+  },
+  "missed_by_kind": {
+   "anthropic": 3,
+   "github": 3,
+   "gitlab": 3,
+   "stripe": 3,
+   "openai": 3,
+   "npm": 3,
+   "google": 3,
+   "huggingface": 3,
+   "aws": 3,
+   "slack": 3
+  }
+ },
+ "betterleaks": {
+  "seconds": 0.07694337499560788,
+  "runs": 7,
+  "plain": 399,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "python repr": 21,
+   "url query": 18,
+   "html entity": 18,
+   "numbered line": 21,
+   "comma list": 18,
+   "own line, Windows": 21,
+   "json three deep": 21,
+   "after a tab": 21,
+   "end of text": 21,
+   "bold colour": 21
+  },
+  "missed_by_kind": {
+   "openai": 30,
+   "anthropic": 30,
+   "huggingface": 30,
+   "npm": 30,
+   "aws": 21,
+   "stripe": 30,
+   "google": 30
+  }
+ },
+ "gitleaks": {
+  "seconds": 0.03617391595616937,
+  "runs": 7,
+  "plain": 363,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "python repr": 21,
+   "bearer header": 18,
+   "env file, quoted": 18,
+   "url query": 18,
+   "html entity": 18,
+   "numbered line": 21,
+   "comma list": 18,
+   "json three deep": 21,
+   "own line, Windows": 21,
+   "after a tab": 21,
+   "end of text": 21,
+   "bold colour": 21
+  },
+  "missed_by_kind": {
+   "openai": 36,
+   "stripe": 36,
+   "anthropic": 36,
+   "huggingface": 36,
+   "npm": 36,
+   "aws": 21,
+   "google": 36
+  }
+ },
+ "gitleaks, archives on": {
+  "seconds": 0.03628441697219387,
+  "runs": 7,
+  "plain": 363,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "python repr": 21,
+   "bearer header": 18,
+   "env file, quoted": 18,
+   "url query": 18,
+   "html entity": 18,
+   "numbered line": 21,
+   "comma list": 18,
+   "json three deep": 21,
+   "own line, Windows": 21,
+   "after a tab": 21,
+   "end of text": 21,
+   "bold colour": 21
+  },
+  "missed_by_kind": {
+   "openai": 36,
+   "stripe": 36,
+   "anthropic": 36,
+   "huggingface": 36,
+   "npm": 36,
+   "aws": 21,
+   "google": 36
+  }
+ },
+ "trufflehog": {
+  "seconds": 0.5374694590573199,
+  "runs": 7,
+  "plain": 394,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "python repr": 21,
+   "unicode-escaped quote": 3,
+   "yaml": 3,
+   "numbered line": 21,
+   "url-encoded newline": 21,
+   "end of text": 21,
+   "json three deep": 21,
+   "comma list": 4,
+   "own line, Windows": 21,
+   "after a tab": 21,
+   "bearer header": 3,
+   "markdown code": 3,
+   "base64": 3,
+   "diff line": 3,
+   "bold colour": 21,
+   "env file, quoted": 3,
+   "html entity": 4,
+   "plain text file": 3,
+   "env file": 3,
+   "url query": 3
+  },
+  "missed_by_kind": {
+   "openai": 24,
+   "anthropic": 26,
+   "aws": 60,
+   "google": 24,
+   "gitlab": 24,
+   "huggingface": 24,
+   "github": 24
+  }
+ },
+ "noseyparker": {
+  "seconds": 0.29800604202318937,
+  "runs": 7,
+  "plain": 246,
+  "zst": 0,
+  "decoys": 0,
+  "missed_by_context": {
+   "yaml": 6,
+   "comma list": 6,
+   "own line, Windows": 30,
+   "json three deep": 30,
+   "unicode-escaped quote": 30,
+   "python repr": 30,
+   "after a tab": 30,
+   "end of text": 30,
+   "numbered line": 30,
+   "url-encoded newline": 30,
+   "bold colour": 30,
+   "env file, quoted": 6,
+   "base64": 30,
+   "diff line": 6,
+   "html entity": 6,
+   "markdown code": 6,
+   "env file": 6,
+   "url query": 6,
+   "plain text file": 6
+  },
+  "missed_by_kind": {
+   "aws": 57,
+   "openai": 57,
+   "npm": 30,
+   "gitlab": 30,
+   "slack": 30,
+   "github": 30,
+   "stripe": 30,
+   "huggingface": 30,
+   "anthropic": 30,
+   "google": 30
+  }
+ }
+}

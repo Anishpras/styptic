@@ -1,7 +1,7 @@
 /// `styptic`: find API keys that AI coding agents saved to disk.
 namespace styptic
 
-pub const VERSION: str = "styptic 0.1.0"
+pub const VERSION: str = "styptic 0.1.1"
 
 pub const HELP: str = "styptic finds API keys that AI coding agents saved to your disk.\n\nUsage:\n  styptic              scan Claude Code, Codex, Cursor, OpenCode and Gemini history\n  styptic PATH...      scan these files or folders instead\n  styptic -            scan standard input\n\nOptions:\n  --all                list every file that holds each secret\n  --json               print the result as JSON\n  -h, --help           show this help\n  -V, --version        show the version\n\nExit status: 0 nothing found, 1 secrets found, 2 something went wrong.\nstyptic only reads. It never changes a file and has no network access.\n"
 

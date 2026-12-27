@@ -28,6 +28,12 @@ test "finds keys right after JSON escapes" {
     assert names("\\u001b[32m${gh()}\\u001b[0m") == "GitHub token"
 }
 
+test "finds keys right after URL encoding" {
+    assert names("q=a%0A${gh()}%0Ab") == "GitHub token"
+    assert names("q%3D${gh()}") == "GitHub token"
+    assert names("q%zz${gh()}") == ""
+}
+
 test "ignores a prefix inside a longer word, and wrong lengths" {
     assert names("x${gh()}") == ""
     assert names("${gh()}Z") == ""
@@ -56,6 +62,8 @@ test "private keys match with raw and escaped line breaks" {
     assert names("$head\n$body\n$tail") == "Private key"
     assert names("$head\\n$body\\n$tail") == "Private key"
     assert names("$head\n...\n$tail") == ""
+    let code = "if (text.includes(header)) { return parse(text, options); } else { throw new Error(message); }"
+    assert names("$head\n$code\n$tail") == ""
     let raw = key_material("ab\ncd")
     let escaped = key_material("ab\\\\ncd")
     assert std.bytes.eq(raw, escaped)

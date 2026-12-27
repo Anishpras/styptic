@@ -4,7 +4,7 @@
 /// this program cannot open a socket or start another program.
 Package {
     name: "styptic"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "styptic.main"
     toolchain: "0.0.25"
     caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
