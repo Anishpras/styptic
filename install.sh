@@ -12,8 +12,10 @@ dir=${STYPTIC_BIN:-$HOME/.local/bin}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 base=https://github.com/$repo/releases/latest/download
-curl -fsSL -o "$tmp/styptic-$t.tar.gz" "$base/styptic-$t.tar.gz"
-curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
+get() { curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 15 --retry 4 --retry-all-errors -o "$tmp/$1" "$base/$1"; }
+echo "Downloading styptic for $t..."
+get "styptic-$t.tar.gz"
+get SHA256SUMS
 cd "$tmp"
 grep " styptic-$t.tar.gz\$" SHA256SUMS > want
 if command -v sha256sum >/dev/null; then sha256sum -c want >/dev/null; else shasum -a 256 -c want >/dev/null; fi
