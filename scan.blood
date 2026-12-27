@@ -1,0 +1,262 @@
+/// The scanner: bytes in, hits out. No files and no services, so all of it is testable.
+namespace styptic
+
+/// One secret found in a buffer: `[start, end)` is the whole secret.
+pub struct Hit {
+    pub name: str
+    pub start: u64
+    pub end: u64
+    /// A JSON Web Token's expiry in Unix seconds, when it has one.
+    pub expires: Option<u64> = .None
+}
+
+pub struct Scanner {
+    priv rules: Vec<Rule>
+    /// `first[a] & second[b] != 0` means a rule may start with bytes `a`, `b`.
+    priv first: [u8; 256]
+    priv second: [u8; 256]
+}
+
+pub fn Scanner.new() -> Scanner {
+    let rules = prefix_rules()
+    let first: [u8; 256] = [0; 256]
+    let second: [u8; 256] = [0; 256]
+    for r in rules {
+        let p: [u8] = r.prefix
+        add_pair(mut first, mut second, p[0], p[1])
+    }
+    add_pair(mut first, mut second, 'S', 'G')
+    add_pair(mut first, mut second, 'e', 'y')
+    add_pair(mut first, mut second, '-', '-')
+    add_pair(mut first, mut second, ':', '/')
+    Scanner { rules: move rules, first, second }
+}
+
+priv fn add_pair(mut first: [u8; 256], mut second: [u8; 256], a: u8, b: u8) {
+    let bit: u8 = 1 << (a % 8)
+    first[a.to_u64()] = first[a.to_u64()] | bit
+    second[b.to_u64()] = second[b.to_u64()] | bit
+}
+
+/// Finds every secret in `d`.
+pub fn Scanner.scan(s: Scanner, d: [u8]) -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    if d.len() < 8 { return hits }
+    let last = d.len() - 1
+    let i: u64 = 0
+    while i < last {
+        if s.first[d[i].to_u64()] & s.second[d[i + 1].to_u64()] == 0 {
+            i += 1
+        } else if s.at(d, i) is .Some(h) {
+            i = h.end
+            hits.push(h)
+        } else {
+            i += 1
+        }
+    }
+    hits
+}
+
+priv fn Scanner.at(s: Scanner, d: [u8], i: u64) -> Option<Hit> {
+    let c = d[i]
+    if c == ':' { return url_at(d, i) }
+    if c == '-' { return private_key_at(d, i) }
+    if !starts_clean(d, i) { return .None }
+    if c == 'e' { return jwt_at(d, i) }
+    if c == 'S' { return sendgrid_at(d, i) }
+    for r in s.rules {
+        let p: [u8] = r.prefix
+        if p[0] == c && has(d, i, p) {
+            let from = i + p.len()
+            let end = run(d, from, r.body)
+            let n = end - from
+            if n < r.min || n > r.max { continue }
+            // `sk-` alone is used by many vendors; OpenAI's keys carry this marker.
+            if r.prefix == "sk-" && !contains(d[from..end], b"T3BlbkFJ") { continue }
+            if looks_fake(d[from..end]) { return .None }
+            return .Some(Hit { name: r.name.clone(), start: i, end })
+        }
+    }
+    .None
+}
+
+priv fn has(d: [u8], i: u64, p: [u8]) -> bool {
+    i + p.len() <= d.len() && std.bytes.eq(d[i..i + p.len()], p)
+}
+
+priv fn contains(d: [u8], p: [u8]) -> bool { std.bytes.find(d, 0, d.len(), p) < d.len() }
+
+/// The end of the run of `k` bytes that starts at `from`.
+priv fn run(d: [u8], from: u64, k: Body) -> u64 {
+    let i = from
+    while i < d.len() && k.accepts(d[i]) { i += 1 }
+    i
+}
+
+/// Whether a token can start at `i`. Agent history is JSON, often JSON inside JSON, so the byte
+/// before a key is often the `n` of a `\n` escape or the end of `\u0022`. A plain word-boundary
+/// check rejects those keys.
+priv fn starts_clean(d: [u8], i: u64) -> bool {
+    if i == 0 { return true }
+    let p = d[i - 1]
+    if !Body.Token.accepts(p) || p == '-' { return true }
+    if i >= 2 && d[i - 2] == '\\' { return p == 'n' || p == 't' || p == 'r' || p == 'b' || p == 'f' }
+    if i >= 6 && d[i - 6] == '\\' && d[i - 5] == 'u' { return true }
+    // ANSI colour: ESC [ 3 2 m, raw or written as \u001b[32m.
+    if p == 'm' {
+        let j = i - 1
+        while j > 0 && (d[j - 1] == ';' || (d[j - 1] >= '0' && d[j - 1] <= '9')) { j -= 1 }
+        return j > 0 && j < i - 1 && d[j - 1] == '['
+    }
+    false
+}
+
+/// Documentation samples and masked keys: too repetitive, or carrying a telltale word.
+pub fn looks_fake(body: [u8]) -> bool {
+    let seen: [u8; 256] = [0; 256]
+    let distinct: u64 = 0
+    let same: u64 = 1
+    for i in 0..body.len() {
+        let c = body[i].to_u64()
+        if seen[c] == 0 {
+            seen[c] = 1
+            distinct += 1
+        }
+        if i > 0 && body[i] == body[i - 1] {
+            same += 1
+            if same >= 5 { return true }
+        } else {
+            same = 1
+        }
+    }
+    if distinct < 8 { return true }
+    for w in ["example", "placeholder", "redacted", "your-", "your_", "12345678", "abcdefgh"] {
+        if contains_folded(body, w) { return true }
+    }
+    false
+}
+
+priv fn contains_folded(d: [u8], word: str) -> bool {
+    if d.len() < word.len() { return false }
+    for i in 0..=d.len() - word.len() {
+        if std.bytes.eq_ignore_ascii_case(d, i, i + word.len(), word) { return true }
+    }
+    false
+}
+
+priv fn sendgrid_at(d: [u8], i: u64) -> Option<Hit> {
+    if !has(d, i, b"SG.") { return .None }
+    let a = run(d, i + 3, .Token)
+    if a - (i + 3) != 22 || a >= d.len() || d[a] != '.' { return .None }
+    let end = run(d, a + 1, .Token)
+    if end - (a + 1) != 43 || looks_fake(d[a + 1..end]) { return .None }
+    .Some(Hit { name: "SendGrid key", start: i, end })
+}
+
+/// Three base64url parts, the first two being JSON objects (`{"` encodes to `ey`).
+priv fn jwt_at(d: [u8], i: u64) -> Option<Hit> {
+    if !has(d, i, b"eyJ") { return .None }
+    let a = run(d, i, .Token)
+    if a - i < 16 || !has(d, a, b".eyJ") { return .None }
+    let b = run(d, a + 1, .Token)
+    if b >= d.len() || d[b] != '.' { return .None }
+    let end = run(d, b + 1, .Token)
+    if end - (b + 1) < 40 || looks_fake(d[b + 1..end]) { return .None }
+    .Some(Hit { name: "JSON Web Token", start: i, end, expires: expiry(d[a + 1..b]) })
+}
+
+/// Reads `"exp":123` from the token's middle part.
+pub fn expiry(part: [u8]) -> Option<u64> {
+    let json = std.enc.base64_decode_vec(part, .UrlNoPad) ?? []
+    let key: [u8] = b"\"exp\":"
+    let i = std.bytes.find(json, 0, json.len(), key)
+    if i == json.len() { return .None }
+    i += key.len()
+    while i < json.len() && json[i] == ' ' { i += 1 }
+    let n: u64 = 0
+    let digits: u64 = 0
+    while i < json.len() && json[i] >= '0' && json[i] <= '9' && digits < 12 {
+        n = n * 10 + (json[i] - '0').to_u64()
+        digits += 1
+        i += 1
+    }
+    if digits == 0 { .None } else { .Some(n) }
+}
+
+/// `-----BEGIN ... PRIVATE KEY-----` followed by real key material.
+priv fn private_key_at(d: [u8], i: u64) -> Option<Hit> {
+    if !has(d, i, b"-----BEGIN ") { return .None }
+    let near = std.num.min(d.len(), i + 64)
+    let mark: [u8] = b"PRIVATE KEY"
+    let k = std.bytes.find(d, i, near, mark)
+    if k == near { return .None }
+    let from = k + mark.len()
+    let far = std.num.min(d.len(), i + 12000)
+    let stop = std.bytes.find(d, from, far, b"-----END ")
+    if stop == far { return .None }
+    if key_material(d[from..stop]).len() < 60 { return .None }
+    let end = std.num.min(d.len(), stop + 9)
+    .Some(Hit { name: "Private key", start: i, end })
+}
+
+/// The base64 of a key without line breaks, however many times they were escaped.
+pub fn key_material(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] == '\\' {
+            while i < d.len() && d[i] == '\\' { i += 1 }
+            i += 1
+        } else {
+            if Body.Alnum.accepts(d[i]) || d[i] == '+' || d[i] == '/' { out.push(d[i]) }
+            i += 1
+        }
+    }
+    out
+}
+
+/// `scheme://user:password@host` for databases and brokers. `i` is at the colon.
+priv fn url_at(d: [u8], i: u64) -> Option<Hit> {
+    if !has(d, i, b"://") { return .None }
+    let start = i
+    for s in ["postgres", "postgresql", "mysql", "mongodb", "mongodb+srv", "redis", "rediss", "amqp", "amqps"] {
+        let n = s.len()
+        if i >= n && std.bytes.eq(d[i - n..i], s) && starts_clean(d, i - n) { start = i - n }
+    }
+    if start == i { return .None }
+    let from = i + 3
+    let far = std.num.min(d.len(), from + 400)
+    let colon: u64 = 0
+    let at: u64 = 0
+    let j = from
+    while j < far && !ends_url(d[j]) {
+        if d[j] == ':' && colon == 0 { colon = j }
+        if d[j] == '@' { at = j }
+        if d[j] == '/' { break }
+        j += 1
+    }
+    if colon == 0 || at < colon + 7 { return .None }
+    let pass = d[colon + 1..at]
+    if weak_password(pass) || !remote_host(d[at + 1..j]) { return .None }
+    .Some(Hit { name: "Database URL with password", start, end: j })
+}
+
+priv fn ends_url(c: u8) -> bool {
+    c <= ' ' || c == '"' || c == '\'' || c == '\\' || c == '`' || c == '<' || c == '>' || c >= 127
+}
+
+/// A bare name such as `db` or `localhost` is a container or this machine, not a server someone
+/// else can reach.
+priv fn remote_host(h: [u8]) -> bool {
+    contains(h, b".") && !std.bytes.starts_with(h, b"127.") && !std.bytes.starts_with(h, b"0.0.0.0") && !contains_folded(h, "example")
+}
+
+priv fn weak_password(p: [u8]) -> bool {
+    for c in p {
+        if c == '$' || c == '{' || c == '*' || c == '[' { return true }
+    }
+    for w in ["password", "example", "changeme", "postgres", "secret", "redacted", "your"] {
+        if contains_folded(p, w) { return true }
+    }
+    false
+}

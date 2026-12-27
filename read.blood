@@ -1,0 +1,116 @@
+/// Turns one job into findings. Runs on worker threads. A full secret never leaves this file:
+/// callers get a masked form and a hash used only to merge copies.
+namespace styptic
+
+pub struct Finding {
+    pub name: str
+    pub masked: str
+    pub id: u64
+}
+
+pub struct Report {
+    pub findings: Vec<Finding>
+    pub scanned: u64
+    /// Expired login tokens, counted but not reported.
+    pub expired: u64
+    pub now: u64
+    pub failed: bool
+}
+
+/// The longest secret is a private key, about 12 KB when escaped.
+priv const OVERLAP: u64 = 16384
+/// Bytes kept before a piece so the scanner can see what comes before a key.
+priv const LEFT: u64 = 32
+
+pub fn run_job(job: Job) -> Report needs { std.sys.Fs } {
+    let rep = Report { findings: [], scanned: 0, expired: 0, now: job.now, failed: false }
+    let s = Scanner.new()
+    let ok = if job.zst { read_zst(s, job, mut rep) } else { read_plain(s, job, mut rep) }
+    if !ok { rep.failed = true }
+    rep
+}
+
+priv fn read_plain(s: Scanner, job: Job, mut rep: Report) -> bool needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(job.path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let base = if job.from > LEFT { job.from - LEFT } else { 0 }
+        let want = job.to + OVERLAP - base
+        let buf = std.bytes.Bytes.with_capacity(want)
+        while buf.len() < want {
+            if std.sys.Fs.read_at(fd, base + buf.len(), want - buf.len(), mut buf)? == 0 { break }
+        }
+        keep(s, buf, job.from - base, job.to - base, mut rep)
+        rep.scanned += job.to - job.from
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+/// Decompresses in steps, so a small file that expands to gigabytes stays cheap.
+priv fn read_zst(s: Scanner, job: Job, mut rep: Report) -> bool needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(job.path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let dec = std.compress.zstd.Decoder.with_options(std.compress.zstd.DecodeOptions { max_out: 17_179_869_184, max_window: 268_435_456 })
+        let packed = std.bytes.Bytes.with_capacity(65536)
+        let out: Vec<u8> = []
+        let first: u64 = 0
+        let at: u64 = 0
+        while at < job.to {
+            packed.clear()
+            let got = std.sys.Fs.read_at(fd, at, 65536, mut packed)?
+            if got == 0 { break }
+            dec.push(packed, mut out)?
+            at += got
+            if out.len() >= PIECE {
+                let cut = out.len() - OVERLAP
+                keep(s, out, first, cut, mut rep)
+                rep.scanned += cut - first
+                let tail: Vec<u8> = []
+                tail.push_bytes(out[cut - LEFT..out.len()])
+                out = move tail
+                first = LEFT
+            }
+        }
+        keep(s, out, first, out.len(), mut rep)
+        rep.scanned += out.len() - first
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+        _ => false,
+    }
+}
+
+/// Records the hits that start in `[from, to)`. Neighbouring pieces overlap, and this rule makes
+/// each hit count once.
+pub fn keep(s: Scanner, d: [u8], from: u64, to: u64, mut rep: Report) {
+    for h in s.scan(d) {
+        if h.start < from || h.start >= to { continue }
+        if h.expires is .Some(t) && t < rep.now { rep.expired += 1 } else { rep.findings.push(finding(h, d[h.start..h.end])) }
+    }
+}
+
+pub fn finding(h: Hit, secret: [u8]) -> Finding {
+    let id = if h.name == "Private key" { std.hash.wyhash(key_material(secret), 7) } else { std.hash.wyhash(secret, 7) }
+    Finding { name: h.name.clone(), masked: mask(h.name, secret), id }
+}
+
+/// Enough to recognise a key, never enough to use it.
+pub fn mask(name: str, secret: [u8]) -> str {
+    if name == "Private key" { return "-----BEGIN … PRIVATE KEY-----" }
+    let n = secret.len()
+    if name == "Database URL with password" {
+        let a = std.bytes.find(secret, 0, n, b"://") + 3
+        let colon = std.bytes.find_byte(secret, a, n, ':')
+        let at = n
+        while at > colon && secret[at - 1] != '@' { at -= 1 }
+        let head = std.text.from_utf8_lossy(secret[0..colon])
+        let host = std.text.from_utf8_lossy(secret[at..n])
+        return "$head:…@$host"
+    }
+    let head = std.text.from_utf8_lossy(secret[0..4])
+    let tail = std.text.from_utf8_lossy(secret[n - 4..n])
+    "$head…$tail"
+}

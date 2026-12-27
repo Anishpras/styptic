@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: macos-arm64 }
+          - { os: ubuntu-24.04, target: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      BLOOD_CPU: generic
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/blood.sh" https://raw.githubusercontent.com/anomalyco/blood/v0.0.25/tools/install/install.sh
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood test
+      - run: blood build --release styptic.main -o dist/styptic
+      - name: Find a planted key, plain and compressed
+        run: |
+          command -v zstd || brew install zstd
+          mkdir -p t && printf '{"c":"x\\n%s%s\\n"}' ghp_ aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC2eF4hJ6 > t/a.jsonl
+          zstd -q t/a.jsonl
+          code=0; dist/styptic --all t || code=$?
+          test "$code" = 1
+          test "$(dist/styptic --json t | grep -o '"copies":2')" = '"copies":2'
+      - run: tar -czf styptic-${{ matrix.target }}.tar.gz -C dist styptic
+      - uses: actions/upload-artifact@v4
+        with: { name: "styptic-${{ matrix.target }}", path: "styptic-${{ matrix.target }}.tar.gz" }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - run: sha256sum styptic-*.tar.gz > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" styptic-*.tar.gz SHA256SUMS -R "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

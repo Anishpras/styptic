@@ -1,0 +1,44 @@
+namespace styptic
+
+priv const SAMPLE: str = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC2eF4hJ6"
+
+priv fn report() -> Report { Report { findings: [], scanned: 0, expired: 0, now: 0, failed: false } }
+
+test "a key cut by a piece boundary is found once, wherever the cut falls" {
+    let text = "some words before\\nghp_${SAMPLE}\\nand some words after it"
+    let d: [u8] = text
+    let s = Scanner.new()
+    for cut in 1..d.len() {
+        let rep = report()
+        keep(s, d, 0, cut, mut rep)
+        let base = if cut > 32 { cut - 32 } else { 0 }
+        keep(s, d[base..d.len()], cut - base, d.len() - base, mut rep)
+        assert rep.findings.len() == 1
+    }
+}
+
+test "masked output never holds the middle of a secret" {
+    let key = "ghp_${SAMPLE}"
+    let shown = mask("GitHub token", key)
+    assert shown == "ghp_…4hJ6"
+    let url = mask("Database URL with password", "postgres://app:xK9mP2nL5q@db.acme.io/app")
+    assert url == "postgres://app:…@db.acme.io/app"
+    let odd = mask("Database URL with password", "postgres://app:xK9m@P2nL5q@db.acme.io/app")
+    assert odd == "postgres://app:…@db.acme.io/app"
+}
+
+test "walks folders, splits large files and skips an agent's own login file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.codex/sessions/2026")?
+        std.sys.write_text("/h/.codex/sessions/2026/a.jsonl", "ghp_${SAMPLE}")?
+        std.sys.write_text("/h/.codex/sessions/auth.json", "ghp_${SAMPLE}")?
+        let found = Found { now: 0, jobs: [], files: 0, bytes: 0, unreadable: [] }
+        let where_ = places("/h", .None, .None)
+        assert where_.len() == 1
+        collect(where_[0], 0, mut found)
+        assert found.files == 1
+        let rep = run_job(found.jobs[0])
+        assert !rep.failed
+        assert rep.findings.len() == 1
+    }
+}

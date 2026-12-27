@@ -1,0 +1,11 @@
+/// `styptic`: find API keys that AI coding agents saved to disk.
+///
+/// `caps` is a hard limit checked by the compiler. There is no `.Net` and no `.Process`, so
+/// this program cannot open a socket or start another program.
+Package {
+    name: "styptic"
+    version: "0.1.0"
+    entry: "styptic.main"
+    toolchain: "0.0.25"
+    caps: [.Fs, .Env, .Stdio, .Clock, .Scheduler]
+}

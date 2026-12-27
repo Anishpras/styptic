@@ -1,0 +1,128 @@
+/// Where each coding agent keeps its history. Files that hold an agent's own login on purpose
+/// (`auth.json` and similar) are skipped: they are not leaks.
+namespace styptic
+
+pub struct Place {
+    pub agent: str
+    pub path: str
+}
+
+/// A piece of work: bytes `[from, to)` of a plain file, or a whole `.zst` file.
+pub struct Job {
+    pub path: str
+    pub agent: u64
+    pub from: u64
+    pub to: u64
+    pub zst: bool
+    /// The time of this run in Unix seconds, to tell expired tokens from live ones.
+    pub now: u64
+}
+
+pub struct Found {
+    pub now: u64
+    pub jobs: Vec<Job>
+    pub files: u64
+    pub bytes: u64
+    pub unreadable: Vec<str>
+}
+
+/// Plain files are cut into pieces of this size, so one huge transcript still uses every core.
+pub const PIECE: u64 = 8_388_608
+
+pub fn places(home: str, claude_dir: Option<str>, codex_dir: Option<str>) -> Vec<Place> needs { std.sys.Fs } {
+    let out: Vec<Place> = []
+    let claude: Vec<str> = []
+    if claude_dir is .Some(d) { claude.push(d.clone()) }
+    // People with several accounts keep `~/.claude-work` and the like next to `~/.claude`.
+    let top = try { std.sys.Fs.list(home)? } catch { std.sys.IoError { .. } => [] }
+    for e in top {
+        if e.kind is .Dir && (e.name == ".claude" || e.name.starts_with(".claude-")) {
+            let p = std.path.join(home, e.name)
+            if !claude.contains(p) { claude.push(p) }
+        }
+    }
+    for root in claude {
+        for sub in ["projects", "history.jsonl", "file-history", "paste-cache", "shell-snapshots", "debug", "plans", "todos", "jobs"] {
+            add(mut out, "Claude Code", std.path.join(root, sub))
+        }
+    }
+    let codex = match codex_dir { .Some(d) => d.clone(), .None => "$home/.codex" }
+    for sub in ["sessions", "archived_sessions", "history.jsonl", "log", "shell_snapshots"] {
+        add(mut out, "Codex", std.path.join(codex, sub))
+    }
+    for p in ["$home/.local/share/opencode"] { add(mut out, "OpenCode", p) }
+    for p in ["$home/.gemini/tmp", "$home/.gemini/history", "$home/.gemini/antigravity", "$home/.gemini/antigravity-cli"] {
+        add(mut out, "Gemini / Antigravity", p)
+    }
+    for p in ["$home/.cursor/projects", "$home/.cursor/chats", "$home/Library/Application Support/Cursor/User/globalStorage", "$home/Library/Application Support/Cursor/User/workspaceStorage", "$home/.config/Cursor/User/globalStorage", "$home/.config/Cursor/User/workspaceStorage"] {
+        add(mut out, "Cursor", p)
+    }
+    out
+}
+
+priv fn add(mut out: Vec<Place>, agent: str, path: str) needs { std.sys.Fs } {
+    if std.sys.Fs.exists(path) ?? true { out.push(Place { agent: agent.clone(), path: path.clone() }) }
+}
+
+/// Lists every file under `place`. Symlinks are not followed.
+pub fn collect(place: Place, agent: u64, mut found: Found) needs { std.sys.Fs } {
+    let st = try { std.sys.Fs.stat(place.path)? } catch {
+        std.sys.IoError { .. } => {
+            found.unreadable.push(place.path.clone())
+            return
+        }
+    }
+    if st.kind is .File {
+        add_file(place.path, st.len, agent, mut found)
+        return
+    }
+    let dirs: Vec<str> = [place.path.clone()]
+    while (try dirs.pop()).ok() is .Some(dir) {
+        let entries = try { std.sys.Fs.list(dir)? } catch {
+            std.sys.IoError { .. } => {
+                found.unreadable.push(dir.clone())
+                []
+            }
+        }
+        for e in entries {
+            let p = std.path.join(dir, e.name)
+            if e.kind is .Dir {
+                if e.name != "node_modules" && e.name != ".git" { dirs.push(p) }
+            } else if e.kind is .File && !skipped(e.name) {
+                let n = try { std.sys.Fs.stat(p)?.len } catch {
+                    std.sys.IoError { .. } => {
+                        found.unreadable.push(p.clone())
+                        0
+                    }
+                }
+                add_file(p, n, agent, mut found)
+            }
+        }
+    }
+}
+
+priv fn add_file(path: str, len: u64, agent: u64, mut found: Found) {
+    if len == 0 { return }
+    found.files += 1
+    found.bytes += len
+    if path.ends_with(".zst") {
+        found.jobs.push(Job { path: path.clone(), agent, from: 0, to: len, zst: true, now: found.now })
+        return
+    }
+    let at: u64 = 0
+    while at < len {
+        let to = std.num.min(len, at + PIECE)
+        found.jobs.push(Job { path: path.clone(), agent, from: at, to, zst: false, now: found.now })
+        at = to
+    }
+}
+
+priv fn skipped(name: str) -> bool {
+    for s in ["auth.json", ".credentials.json", "oauth_creds.json", "mcp-auth.json"] {
+        if name == s { return true }
+    }
+    for s in [".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".mp3", ".wav", ".woff2", ".ttf"] {
+        if name.ends_with(s) { return true }
+    }
+    false
+}

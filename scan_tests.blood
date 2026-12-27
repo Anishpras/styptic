@@ -1,0 +1,69 @@
+/// Fake keys are built from two halves so that secret scanners do not flag this file.
+namespace styptic
+
+priv const R36: str = "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC2eF4hJ6"
+
+priv fn two(a: str, b: str) -> str { "$a$b" }
+
+priv fn names(text: str) -> str {
+    let out: Vec<str> = []
+    for h in Scanner.new().scan(text) { out.push(h.name.clone()) }
+    std.text.join(out, ",")
+}
+
+priv fn gh() -> str { "ghp_${R36}" }
+
+test "finds a key and its exact span" {
+    let text = "token=${gh()} ok"
+    let hits = Scanner.new().scan(text)
+    assert hits.len() == 1
+    assert hits[0].start == 6
+    assert hits[0].end == 46
+}
+
+test "finds keys right after JSON escapes" {
+    assert names("\"a\\n${gh()}\"") == "GitHub token"
+    assert names("\"a\\\\n${gh()}\\\\n\"") == "GitHub token"
+    assert names("\\u0022${gh()}\\u0022") == "GitHub token"
+    assert names("\\u001b[32m${gh()}\\u001b[0m") == "GitHub token"
+}
+
+test "ignores a prefix inside a longer word, and wrong lengths" {
+    assert names("x${gh()}") == ""
+    assert names("${gh()}Z") == ""
+    assert names(two("ghp", "_aB3dE5gH7jK9")) == ""
+}
+
+test "ignores documentation samples" {
+    assert names(two("AKIA", "IOSFODNN7EXAMPLE")) == ""
+    assert names(two("ghp", "_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")) == ""
+}
+
+test "database URLs need a real password and a remote host" {
+    assert names("postgres://app:xK9mP2nL5q@db.acme.io:5432/app") == "Database URL with password"
+    assert names("DB=mongodb+srv://app:xK9mP2nL5q@c0.acme.io/x") == "Database URL with password"
+    assert names("postgres://app:xK9mP2nL5q@localhost:5432/app") == ""
+    assert names("postgres://app:xK9mP2nL5q@db:5432/app") == ""
+    assert names("postgres://app:password@db.acme.io/app") == ""
+    assert names("postgres://app:$${PW_VALUE}@db.acme.io/app") == ""
+    assert names("https://app:xK9mP2nL5q@acme.io/") == ""
+}
+
+test "private keys match with raw and escaped line breaks" {
+    let body = "MIIEpAIBAAKCAQEAx3v9Qk2LrT8pWm5Nz7YbUc4HdJ6fGs1RaXoVeIiPqBtMnKl0"
+    let head = two("-----BEGIN RSA PRIVATE ", "KEY-----")
+    let tail = two("-----END RSA PRIVATE ", "KEY-----")
+    assert names("$head\n$body\n$tail") == "Private key"
+    assert names("$head\\n$body\\n$tail") == "Private key"
+    assert names("$head\n...\n$tail") == ""
+    let raw = key_material("ab\ncd")
+    let escaped = key_material("ab\\\\ncd")
+    assert std.bytes.eq(raw, escaped)
+}
+
+test "reads a token's expiry" {
+    let part = std.enc.base64_str("{\"sub\":\"1\",\"exp\":1700000000}", .UrlNoPad)
+    assert expiry(part) == .Some(1700000000)
+    let none = std.enc.base64_str("{\"sub\":\"1\"}", .UrlNoPad)
+    assert expiry(none) == .None
+}

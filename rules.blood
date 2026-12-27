@@ -1,0 +1,71 @@
+/// The key formats styptic knows. Every rule starts with a fixed prefix the vendor chose, which
+/// keeps false alarms low and lets the scanner skip almost every byte.
+namespace styptic
+
+/// Which bytes may follow a prefix.
+@derive(Copy, Eq)
+pub enum Body { Alnum, Token, UpperDigit, Hex }
+
+pub struct Rule {
+    pub name: str
+    pub prefix: str
+    pub body: Body
+    pub min: u64
+    pub max: u64
+}
+
+priv fn rule(name: str, prefix: str, body: Body, min: u64, max: u64) -> Rule {
+    Rule { name: name.clone(), prefix: prefix.clone(), body, min, max }
+}
+
+/// Longer prefixes come before shorter ones that they start with.
+pub fn prefix_rules() -> Vec<Rule> {
+    [
+        rule("Anthropic API key", "sk-ant-", .Token, 80, 160),
+        rule("OpenRouter key", "sk-or-v1-", .Hex, 64, 64),
+        rule("OpenAI project key", "sk-proj-", .Token, 40, 220),
+        rule("OpenAI service key", "sk-svcacct-", .Token, 40, 220),
+        rule("OpenAI key", "sk-", .Alnum, 48, 48),
+        rule("AWS access key ID", "AKIA", .UpperDigit, 16, 16),
+        rule("AWS temporary key ID", "ASIA", .UpperDigit, 16, 16),
+        rule("GitHub fine-grained token", "github_pat_", .Token, 82, 82),
+        rule("GitHub token", "ghp_", .Alnum, 36, 36),
+        rule("GitHub OAuth token", "gho_", .Alnum, 36, 36),
+        rule("GitHub user token", "ghu_", .Alnum, 36, 36),
+        rule("GitHub app token", "ghs_", .Alnum, 36, 36),
+        rule("GitHub refresh token", "ghr_", .Alnum, 36, 76),
+        rule("GitLab token", "glpat-", .Token, 20, 64),
+        rule("Slack bot token", "xoxb-", .Token, 40, 100),
+        rule("Slack user token", "xoxp-", .Token, 40, 120),
+        rule("Slack app token", "xapp-", .Token, 40, 160),
+        rule("Stripe live key", "sk_live_", .Alnum, 24, 120),
+        rule("Stripe restricted key", "rk_live_", .Alnum, 24, 120),
+        rule("Google API key", "AIza", .Token, 35, 35),
+        rule("Google OAuth secret", "GOCSPX-", .Token, 28, 28),
+        rule("npm token", "npm_", .Alnum, 36, 36),
+        rule("PyPI token", "pypi-AgEIcHlwaS5vcmc", .Token, 50, 250),
+        rule("Hugging Face token", "hf_", .Alnum, 34, 40),
+        rule("Groq key", "gsk_", .Alnum, 52, 52),
+        rule("xAI key", "xai-", .Alnum, 80, 80),
+        rule("Replicate token", "r8_", .Alnum, 37, 37),
+        rule("Perplexity key", "pplx-", .Alnum, 48, 48),
+        rule("DigitalOcean token", "dop_v1_", .Hex, 64, 64),
+        rule("Linear key", "lin_api_", .Alnum, 40, 40),
+        rule("Notion token", "ntn_", .Alnum, 46, 46),
+        rule("Supabase token", "sbp_", .Hex, 40, 40),
+        rule("Shopify token", "shpat_", .Hex, 32, 32),
+        rule("Databricks token", "dapi", .Hex, 32, 32),
+    ]
+}
+
+pub fn Body.accepts(k: Body, c: u8) -> bool {
+    let digit = c >= '0' && c <= '9'
+    let upper = c >= 'A' && c <= 'Z'
+    let lower = c >= 'a' && c <= 'z'
+    match k {
+        .Alnum => digit || upper || lower,
+        .Token => digit || upper || lower || c == '_' || c == '-',
+        .UpperDigit => digit || upper,
+        .Hex => digit || (c >= 'a' && c <= 'f'),
+    }
+}

@@ -1,0 +1,102 @@
+{
+ "styptic": {
+  "seconds": 0.07600187498610467,
+  "runs": 7,
+  "plain": 240,
+  "zst": 60,
+  "decoys": 0,
+  "missed_by_context": {},
+  "missed_by_kind": {}
+ },
+ "gitleaks": {
+  "seconds": 5.396068041969556,
+  "runs": 3,
+  "plain": 135,
+  "zst": 0,
+  "decoys": 10,
+  "missed_by_context": {
+   "own line, nested": 35,
+   "own line": 35,
+   "coloured output": 35
+  },
+  "missed_by_kind": {
+   "anthropic": 15,
+   "aws": 15,
+   "npm": 15,
+   "stripe": 15,
+   "google": 15,
+   "openai": 15,
+   "huggingface": 15
+  }
+ },
+ "gitleaks, archives on": {
+  "seconds": 6.721058937517228,
+  "runs": 2,
+  "plain": 135,
+  "zst": 39,
+  "decoys": 10,
+  "missed_by_context": {
+   "own line, nested": 35,
+   "own line": 35,
+   "coloured output": 35
+  },
+  "missed_by_kind": {
+   "anthropic": 15,
+   "aws": 15,
+   "npm": 15,
+   "stripe": 15,
+   "google": 15,
+   "openai": 15,
+   "huggingface": 15
+  }
+ },
+ "trufflehog": {
+  "seconds": 1.2670853330055252,
+  "runs": 7,
+  "plain": 126,
+  "zst": 36,
+  "decoys": 0,
+  "missed_by_context": {
+   "own line, nested": 35,
+   "own line": 35,
+   "coloured output": 35,
+   "sentence": 5,
+   "assignment": 4
+  },
+  "missed_by_kind": {
+   "anthropic": 15,
+   "aws": 24,
+   "gitlab": 15,
+   "google": 15,
+   "openai": 15,
+   "github": 15,
+   "huggingface": 15
+  }
+ },
+ "noseyparker": {
+  "seconds": 0.42235112498747185,
+  "runs": 7,
+  "plain": 72,
+  "zst": 0,
+  "decoys": 16,
+  "missed_by_context": {
+   "own line, nested": 50,
+   "own line": 50,
+   "coloured output": 50,
+   "sentence": 10,
+   "assignment": 8
+  },
+  "missed_by_kind": {
+   "anthropic": 15,
+   "aws": 24,
+   "gitlab": 15,
+   "npm": 15,
+   "stripe": 15,
+   "google": 15,
+   "openai": 24,
+   "github": 15,
+   "slack": 15,
+   "huggingface": 15
+  }
+ }
+}
