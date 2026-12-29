@@ -1,5 +1,7 @@
 # styptic
 
+[![BloodPkg](https://bloodpkg.org/badge/anishpras/styptic.svg)](https://bloodpkg.org/pkg/anishpras/styptic/)
+
 **Your AI coding agent has been saving your API keys. Find them in seconds.**
 
 Claude Code, Codex, Cursor and the rest write every session to disk as plain text. If a key was ever pasted into a chat, or an agent ran `cat .env`, that key is still sitting in a log file. styptic finds it.
